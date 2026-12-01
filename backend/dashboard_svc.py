@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 
 from auth import AuthHeader, require_user
-from db import connect
+from db import EFFECTIVE_SEAL_PREDICATE, connect
 from i18n_labels import help_pack
 from season_rules import recommend_next_actions, season_health
 from workflow import build_pipeline_view
@@ -26,7 +26,7 @@ def overview(authorization: AuthHeader):
         plots = conn.execute("SELECT COUNT(*) c FROM field_plots").fetchone()["c"]
         pheno = conn.execute("SELECT COUNT(*) c FROM phenotype_records").fetchone()["c"]
         sealed = conn.execute(
-            "SELECT COUNT(*) c FROM dus_reviews WHERE status='sealed'"
+            f"SELECT COUNT(*) c FROM dus_reviews WHERE status='sealed' AND {EFFECTIVE_SEAL_PREDICATE}"
         ).fetchone()["c"]
         formal = conn.execute(
             "SELECT COUNT(*) c FROM certificates WHERE cert_kind='formal'"
@@ -70,7 +70,11 @@ def season_board(season_id: int, authorization: AuthHeader):
                JOIN field_plots fp ON fp.id=pr.plot_id WHERE fp.season_id=?""",
             (season_id,),
         ).fetchone()["c"]
-        sealed = next((r["c"] for r in dus if r["status"] == "sealed"), 0)
+        sealed = conn.execute(
+            f"""SELECT COUNT(*) c FROM dus_reviews
+                WHERE season_id=? AND status='sealed' AND {EFFECTIVE_SEAL_PREDICATE}""",
+            (season_id,),
+        ).fetchone()["c"]
         formal = next((r["c"] for r in certs if r["cert_kind"] == "formal"), 0)
         health = season_health(entries, plots, pheno_n, sealed, formal)
         pipeline = build_pipeline_view(

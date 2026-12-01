@@ -47,6 +47,7 @@ createApp({
     const coverageRows = ref([]);
     const fieldbook = ref(null);
     const readyQueue = ref([]);
+    const phenoSealGate = ref(null);
     const loginForm = ref({ username: "dispatcher", password: "seedtrial" });
     const seasonForm = ref({ code: "", crop: "水稻", region: "", year: 2026 });
     const phenoForm = ref({ plot_id: null, trait_code: "T-PH", value_num: 100 });
@@ -108,6 +109,14 @@ createApp({
     async function loadPheno() {
       const q = selectedSeason.value ? `?season_id=${selectedSeason.value}` : "";
       phenotypes.value = (await api.get("/api/phenotypes" + q)).items;
+    }
+    async function loadPhenoSealGate() {
+      if (!dusForm.value.season_id || !dusForm.value.variety_id) return;
+      try {
+        phenoSealGate.value = await api.get(
+          `/api/phenotypes/seal_readiness/${dusForm.value.season_id}/${dusForm.value.variety_id}`
+        );
+      } catch (e) { phenoSealGate.value = { pillars_all_pass: false, reason: e.message || String(e) }; }
     }
     async function loadSeasonBoard() {
       if (!selectedSeason.value) return;
@@ -258,8 +267,9 @@ createApp({
       overview, seasons, varieties, plots, traits, phenotypes, dusList, certificates,
       locks, audits, history, seasonBoard, selectedSeason, molabInfo, weatherInfo, stubMsg,
       lockKey, compareVarietyId, compareResult, matrixRows, coverageRows, fieldbook, readyQueue,
+      phenoSealGate,
       loginForm, seasonForm, phenoForm, dusForm, certForm,
-      doLogin, logout, refreshAll, loadPlots, loadPheno, loadSeasonBoard, formatMap, formatMeans,
+      doLogin, logout, refreshAll, loadPlots, loadPheno, loadPhenoSealGate, loadSeasonBoard, formatMap, formatMeans,
       createSeason, closeSeason, savePheno, saveDus, sealDus, draftCert, postFormalCert, promoteCert,
       acquireLock, releaseLock, pingMolab, pingWeather, loadCompare, loadMatrix, loadFieldbook, loadReadyQueue,
     };

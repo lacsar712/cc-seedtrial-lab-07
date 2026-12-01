@@ -27,10 +27,29 @@ def require_dus_pass_scores(specificity: float, uniformity: float, stability: fl
     return flags
 
 
+def pillars_all_pass(flags: dict) -> bool:
+    """三柱全过才为真；单柱/两柱达标一律 False，禁止单柱亮封。"""
+    return bool(flags) and all(bool(flags.get(p)) for p in DUS_PILLARS)
+
+
 def require_all_dus_pass(flags: dict) -> None:
     bad = [k for k, ok in flags.items() if not ok]
     if bad:
         raise HTTPException(409, "DUS 未全柱达标: " + ",".join(bad))
+
+
+def assert_pillars_from_row(row) -> dict:
+    """从 dus_reviews 行实时回校三柱分，返回达标旗标；未全过即拒封存。
+
+    不信任传入的 status 字符串，避免「分与戳分册」时把未达标映成可封假绿。
+    """
+    flags = require_dus_pass_scores(
+        float(row["specificity"]),
+        float(row["uniformity"]),
+        float(row["stability"]),
+    )
+    require_all_dus_pass(flags)
+    return flags
 
 
 def require_trait_value(trait_code: str, value: float) -> None:

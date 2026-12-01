@@ -1,6 +1,16 @@
 export const phenoView = `
 <section class="view" v-if="tab===3">
   <header class="view-head"><h2>性状记载</h2><p class="muted">株高、抽穗、产量、抗性等</p></header>
+  <div class="panel">
+    <h3>DUS 三柱封存闸（性状侧核对）</h3>
+    <p class="muted">三柱全过才许封存；单柱达标不亮封。该读点由性状记载服务实时回校分数。</p>
+    <p v-if="phenoSealGate">
+      <span class="pill" :class="phenoSealGate.pillars_all_pass ? 'ok' : 'bad'">
+        {{ phenoSealGate.pillars_all_pass ? '三柱全过·可封' : ('未达标·禁封' + (phenoSealGate.reason ? '：' + phenoSealGate.reason : '')) }}
+      </span>
+    </p>
+    <button class="btn sm" @click="loadPhenoSealGate">核对三柱闸</button>
+  </div>
   <div class="panel" v-if="canDispatch">
     <h3>登记一条</h3>
     <div class="toolbar">

@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 
 from auth import AuthHeader, require_user
-from db import connect
+from db import EFFECTIVE_SEAL_PREDICATE, connect
 from models import TRAIT_CODES
 from policies import check_phenotype_coverage, dus_pillar_labels
 
@@ -65,8 +65,10 @@ def dus_progress(season_id: int, authorization: AuthHeader):
             """SELECT status, COUNT(*) c FROM dus_reviews WHERE season_id=? GROUP BY status""",
             (season_id,),
         ).fetchall()
+        # 只承认三柱全达标的有效封存，未达标错位 sealed 不计入封存进度
         sealed = conn.execute(
-            "SELECT COUNT(*) c FROM dus_reviews WHERE season_id=? AND status='sealed'",
+            f"""SELECT COUNT(*) c FROM dus_reviews
+                WHERE season_id=? AND status='sealed' AND {EFFECTIVE_SEAL_PREDICATE}""",
             (season_id,),
         ).fetchone()["c"]
     return {
@@ -109,7 +111,7 @@ def global_summary(authorization: AuthHeader):
             "SELECT COUNT(*) c FROM trial_seasons WHERE status='open'"
         ).fetchone()["c"]
         sealed_dus = conn.execute(
-            "SELECT COUNT(*) c FROM dus_reviews WHERE status='sealed'"
+            f"SELECT COUNT(*) c FROM dus_reviews WHERE status='sealed' AND {EFFECTIVE_SEAL_PREDICATE}"
         ).fetchone()["c"]
         formal = conn.execute(
             "SELECT COUNT(*) c FROM certificates WHERE cert_kind='formal'"

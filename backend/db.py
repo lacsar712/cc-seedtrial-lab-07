@@ -13,6 +13,15 @@ ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = Path(os.environ.get("SEEDTRIAL_DB", str(ROOT / "data" / "seedtrial.db")))
 FIXTURES = ROOT / "fixtures" / "seed_catalog.json"
 
+# 有效封存谓词：状态 sealed 且三柱分均过阈，供所有「认封存」SQL 读点共用
+from models import DUS_THRESHOLDS  # noqa: E402
+
+EFFECTIVE_SEAL_PREDICATE = (
+    f"specificity >= {DUS_THRESHOLDS['specificity']} "
+    f"AND uniformity >= {DUS_THRESHOLDS['uniformity']} "
+    f"AND stability >= {DUS_THRESHOLDS['stability']}"
+)
+
 
 def now_iso() -> str:
     from datetime import datetime, timezone
@@ -28,9 +37,12 @@ def sha_password(pw: str) -> str:
 
 def connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
+    # 高并发写竞争：让写者等待而非立刻抛 database is locked
+    conn.execute("PRAGMA busy_timeout=30000")
+    conn.execute("PRAGMA journal_mode=WAL")
     return conn
 
 
@@ -169,8 +181,11 @@ def write_history(
 
 
 def sealed_dus_for_variety(conn: sqlite3.Connection, season_id: int, variety_id: int) -> sqlite3.Row | None:
+    """只承认三柱全达标的有效封存；未达标的 sealed 错位行不得作为发证依据。"""
     return conn.execute(
-        """SELECT * FROM dus_reviews WHERE season_id=? AND variety_id=? AND status='sealed'""",
+        f"""SELECT * FROM dus_reviews
+            WHERE season_id=? AND variety_id=? AND status='sealed'
+              AND {EFFECTIVE_SEAL_PREDICATE}""",
         (season_id, variety_id),
     ).fetchone()
 

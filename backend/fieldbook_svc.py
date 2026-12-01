@@ -6,10 +6,33 @@ from fastapi import APIRouter, HTTPException
 from auth import AuthHeader, require_user
 from db import connect
 from models import TRAIT_CODES, DUS_PILLARS
+from policies import pillars_all_pass, require_dus_pass_scores
 from season_rules import MIN_REPLICATES, missing_core_traits
 from variety_math import mean, coefficient_of_variation, describe_yield
 
 router = APIRouter(tags=["fieldbook"])
+
+
+def _dus_with_pillar_gate(dus_row) -> dict | None:
+    """DUS 读点三柱闸：实时回校分数，未全过则不承认其封存绿灯。
+
+    防止「分与戳分册」——状态位被写成 sealed 但三柱未达标时，
+    读点不得把它映成可封/可发证的假绿。
+    """
+    if not dus_row:
+        return None
+    dus = dict(dus_row)
+    flags = require_dus_pass_scores(
+        float(dus["specificity"]), float(dus["uniformity"]), float(dus["stability"])
+    )
+    all_pass = pillars_all_pass(flags)
+    dus["pass_flags"] = flags
+    dus["pillars_all_pass"] = all_pass
+    # 仅当三柱全过且确为 sealed，才算有效封存；错位行打回 reviewing 语义并标红
+    dus["seal_effective"] = all_pass and dus.get("status") == "sealed"
+    if dus.get("status") == "sealed" and not all_pass:
+        dus["seal_mirage"] = True
+    return dus
 
 
 def _variety_rows(conn, season_id: int) -> list[dict]:
@@ -47,6 +70,7 @@ def _variety_rows(conn, season_id: int) -> list[dict]:
                FROM dus_reviews WHERE season_id=? AND variety_id=?""",
             (season_id, e["variety_id"]),
         ).fetchone()
+        dus = _dus_with_pillar_gate(dus)
         certs = conn.execute(
             """SELECT cert_kind, COUNT(*) c FROM certificates
                WHERE season_id=? AND variety_id=? GROUP BY cert_kind""",
@@ -96,7 +120,8 @@ def season_fieldbook(season_id: int, authorization: AuthHeader):
         if not season:
             raise HTTPException(404, "试验季不存在")
         rows = _variety_rows(conn, season_id)
-        sealed = sum(1 for r in rows if r["dus"] and r["dus"]["status"] == "sealed")
+        # 仅承认三柱全过的有效封存；未达标错位封存行不计绿灯
+        sealed = sum(1 for r in rows if r["dus"] and r["dus"].get("seal_effective"))
         formal = sum(1 for r in rows if r["certs"].get("formal"))
         draft = sum(1 for r in rows if r["certs"].get("draft"))
         weak_reps = [r["variety_code"] for r in rows if not r["replicate_ok"] and r["entry_role"] == "candidate"]
@@ -155,7 +180,7 @@ def ready_queue(authorization: AuthHeader, season_id: int | None = None):
                 if row["entry_role"] != "candidate":
                     continue
                 dus = row["dus"]
-                if not dus or dus["status"] != "sealed":
+                if not dus or not dus.get("seal_effective"):
                     continue
                 if row["certs"].get("formal"):
                     continue
@@ -202,8 +227,8 @@ def variety_checklist(season_id: int, variety_id: int, authorization: AuthHeader
             },
             {
                 "key": "dus",
-                "label": "DUS 已封存",
-                "ok": bool(row["dus"] and row["dus"]["status"] == "sealed"),
+                "label": "DUS 已封存（三柱全过）",
+                "ok": bool(row["dus"] and row["dus"].get("seal_effective")),
                 "detail": (row["dus"] or {}).get("status") or "无审查",
             },
             {

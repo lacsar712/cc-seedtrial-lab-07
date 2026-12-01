@@ -11,11 +11,13 @@ PlotRole = Literal["candidate", "check", "border"]
 TRAIT_CODES = ("T-PH", "T-HD", "T-YL", "T-RS", "T-GL")
 DUS_PILLARS = ("specificity", "uniformity", "stability")
 
+# 三柱最低通过阈值，单一事实源，SQL 读点与 score_ok 共用
+DUS_THRESHOLDS = {"specificity": 0.75, "uniformity": 0.80, "stability": 0.70}
+
 
 def score_ok(pillar: str, value: float) -> bool:
     """DUS 三柱最低通过阈值。"""
-    thresholds = {"specificity": 0.75, "uniformity": 0.80, "stability": 0.70}
-    return value >= thresholds.get(pillar, 1.0)
+    return value >= DUS_THRESHOLDS.get(pillar, 1.0)
 
 
 def phenotype_plausible(trait_code: str, value: float) -> bool:
